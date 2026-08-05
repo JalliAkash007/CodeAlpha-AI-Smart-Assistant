@@ -1,0 +1,291 @@
+import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  MessageSquare,
+  Send,
+  Bot,
+  Calendar,
+  ChevronRight,
+  TrendingUp,
+  BarChart2,
+  Clock,
+  Sparkles,
+} from 'lucide-react';
+import { api } from '../services/api';
+import StatsCard from '../components/StatsCard';
+import { showToast } from '../components/Toast';
+
+const Dashboard = ({ setActiveChatId }) => {
+  const navigate = useNavigate();
+  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState({
+    totalChats: 0,
+    totalMessagesSent: 0,
+    totalResponsesGenerated: 0,
+    recentConversations: [],
+    weeklyActivity: [],
+  });
+
+  useEffect(() => {
+    const fetchMetrics = async () => {
+      setLoading(true);
+      try {
+        const res = await api.chat.getDashboard();
+        if (res.success) {
+          setData(res.metrics);
+        }
+      } catch (err) {
+        showToast(err.message || 'Failed to load dashboard metrics', 'error');
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchMetrics();
+  }, []);
+
+  const handleResumeChat = (id) => {
+    setActiveChatId(id);
+    navigate(`/chat/${id}`);
+  };
+
+  // SVG Chart Helper computations
+  const maxVal = Math.max(...data.weeklyActivity.map((d) => d.count), 5); // Fallback max to 5 to prevent division by zero / tiny chart
+  const height = 140;
+  const width = 500;
+  const padding = 30;
+  const chartHeight = height - padding * 2;
+  const chartWidth = width - padding * 2;
+
+  // Generate points for SVG line chart
+  const points = data.weeklyActivity.map((d, i) => {
+    const x = padding + (i * chartWidth) / (data.weeklyActivity.length - 1 || 1);
+    const y = height - padding - (d.count / maxVal) * chartHeight;
+    return { x, y, day: d.day, count: d.count };
+  });
+
+  const linePath = points.reduce(
+    (acc, p, i) => (i === 0 ? `M ${p.x} ${p.y}` : `${acc} L ${p.x} ${p.y}`),
+    ''
+  );
+
+  const areaPath = points.length > 0 
+    ? `${linePath} L ${points[points.length - 1].x} ${height - padding} L ${points[0].x} ${height - padding} Z` 
+    : '';
+
+  return (
+    <div className="flex-1 overflow-y-auto bg-mesh p-4 md:p-8">
+      <div className="max-w-5xl mx-auto space-y-8">
+        
+        {/* Dashboard Header */}
+        <div className="flex items-center justify-between">
+          <div className="space-y-1">
+            <h1 className="text-2xl md:text-3xl font-extrabold text-gray-900 dark:text-white tracking-tight">
+              Dashboard Overview
+            </h1>
+            <p className="text-sm text-gray-500 dark:text-gray-400">
+              Analyze your assistant usage metrics and resume recent discussions.
+            </p>
+          </div>
+          <button
+            onClick={() => {
+              setActiveChatId(null);
+              navigate('/');
+            }}
+            className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-medium shadow-sm transition-all duration-200"
+          >
+            <Sparkles className="w-4 h-4" />
+            <span className="hidden sm:inline">Start Chat</span>
+          </button>
+        </div>
+
+        {loading ? (
+          // Skeletons
+          <div className="space-y-8 animate-pulse">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              {[1, 2, 3].map((i) => (
+                <div key={i} className="h-32 bg-gray-200 dark:bg-gray-800 rounded-2xl"></div>
+              ))}
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              <div className="md:col-span-2 h-72 bg-gray-200 dark:bg-gray-800 rounded-2xl"></div>
+              <div className="h-72 bg-gray-200 dark:bg-gray-800 rounded-2xl"></div>
+            </div>
+          </div>
+        ) : (
+          <>
+            {/* Stats Metrics Cards */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              <StatsCard
+                title="Total Conversations"
+                value={data.totalChats}
+                icon={<MessageSquare className="w-6 h-6" />}
+                description="all-time chatbot sessions"
+                trend={`${data.totalChats > 0 ? '+100%' : '0%'}`}
+                trendType={data.totalChats > 0 ? 'positive' : 'neutral'}
+              />
+              <StatsCard
+                title="Total Prompts Sent"
+                value={data.totalMessagesSent}
+                icon={<Send className="w-6 h-6" />}
+                description="queries submitted by user"
+                trend={`${data.totalMessagesSent > 0 ? 'active' : 'idle'}`}
+                trendType={data.totalMessagesSent > 0 ? 'positive' : 'neutral'}
+              />
+              <StatsCard
+                title="AI Responses"
+                value={data.totalResponsesGenerated}
+                icon={<Bot className="w-6 h-6" />}
+                description="replies generated by Gemini"
+                trend={`${data.totalResponsesGenerated > 0 ? 'active' : 'idle'}`}
+                trendType={data.totalResponsesGenerated > 0 ? 'positive' : 'neutral'}
+              />
+            </div>
+
+            {/* Visual Charts & Recent Conversations Block */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+              
+              {/* Weekly Activity Line Chart */}
+              <div className="lg:col-span-2 glass-panel p-6 rounded-2xl shadow-sm border space-y-4">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <TrendingUp className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+                    <h3 className="font-semibold text-gray-900 dark:text-white">Weekly Activity (Prompts + AI)</h3>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-xs text-gray-400">
+                    <Calendar className="w-3.5 h-3.5" />
+                    <span>Last 7 Days</span>
+                  </div>
+                </div>
+
+                {/* SVG Chart Container */}
+                <div className="relative pt-4 flex items-center justify-center">
+                  {data.weeklyActivity.length > 0 ? (
+                    <svg viewBox={`0 0 ${width} ${height}`} className="w-full max-h-[220px]">
+                      <defs>
+                        <linearGradient id="chartGradient" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#4f46e5" stopOpacity="0.25" />
+                          <stop offset="100%" stopColor="#4f46e5" stopOpacity="0.0" />
+                        </linearGradient>
+                      </defs>
+
+                      {/* Horizontal Grid lines */}
+                      {[0, 0.5, 1].map((ratio, idx) => {
+                        const y = padding + ratio * chartHeight;
+                        return (
+                          <line
+                            key={idx}
+                            x1={padding}
+                            y1={y}
+                            x2={width - padding}
+                            y2={y}
+                            className="stroke-gray-150 dark:stroke-gray-800"
+                            strokeWidth="1"
+                            strokeDasharray="4 4"
+                          />
+                        );
+                      })}
+
+                      {/* Gradient Filled Area */}
+                      {areaPath && (
+                        <path d={areaPath} fill="url(#chartGradient)" />
+                      )}
+
+                      {/* Smooth Trend Line */}
+                      {linePath && (
+                        <path
+                          d={linePath}
+                          fill="none"
+                          stroke="#4f46e5"
+                          strokeWidth="2.5"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      )}
+
+                      {/* Interactive Dots & Text Labels */}
+                      {points.map((p, idx) => (
+                        <g key={idx}>
+                          <circle
+                            cx={p.x}
+                            cy={p.y}
+                            r="4.5"
+                            className="fill-indigo-600 stroke-white dark:stroke-gray-900 cursor-pointer"
+                            strokeWidth="1.5"
+                          />
+                          {/* Tooltip trigger or simple count text */}
+                          <text
+                            x={p.x}
+                            y={p.y - 10}
+                            textAnchor="middle"
+                            className="fill-gray-600 dark:fill-gray-300 text-[10px] font-semibold"
+                          >
+                            {p.count > 0 ? p.count : ''}
+                          </text>
+                          {/* Day string on X axis */}
+                          <text
+                            x={p.x}
+                            y={height - padding + 18}
+                            textAnchor="middle"
+                            className="fill-gray-400 dark:fill-gray-500 text-[10px] font-medium"
+                          >
+                            {p.day}
+                          </text>
+                        </g>
+                      ))}
+                    </svg>
+                  ) : (
+                    <div className="h-[140px] flex items-center justify-center text-sm text-gray-400">
+                      No activity recorded in the last 7 days.
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Recent Conversations Card */}
+              <div className="glass-panel p-6 rounded-2xl shadow-sm border space-y-4">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Clock className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+                    <h3 className="font-semibold text-gray-900 dark:text-white">Recent Chats</h3>
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  {data.recentConversations.length > 0 ? (
+                    data.recentConversations.map((c) => (
+                      <div
+                        key={c._id}
+                        onClick={() => handleResumeChat(c._id)}
+                        className="flex items-center justify-between p-3 rounded-xl border border-gray-100 dark:border-gray-800/80 hover:border-indigo-600/30 dark:hover:border-indigo-500/20 bg-white/50 dark:bg-gray-850 hover:bg-white dark:hover:bg-gray-800/60 cursor-pointer transition-all duration-150 group"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <h4 className="text-sm font-semibold text-gray-800 dark:text-gray-200 truncate group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
+                            {c.title}
+                          </h4>
+                          <span className="text-[10px] text-gray-400 dark:text-gray-500">
+                            {c.messageCount} messages · {new Date(c.updatedAt).toLocaleDateString()}
+                          </span>
+                        </div>
+                        <ChevronRight className="w-4 h-4 text-gray-400 group-hover:translate-x-0.5 transition-transform" />
+                      </div>
+                    ))
+                  ) : (
+                    <div className="flex flex-col items-center justify-center py-12 text-center text-xs text-gray-400 space-y-2">
+                      <BarChart2 className="w-8 h-8 text-gray-300 dark:text-gray-700" />
+                      <span>No conversations found. Start a new chat to see activity.</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+              
+            </div>
+          </>
+        )}
+
+      </div>
+    </div>
+  );
+};
+
+export default Dashboard;
